@@ -316,3 +316,25 @@ body:has(dialog[open]){overflow:hidden}
   #myShelf .draftRow{padding:10px}
 }
 @media print{#storageNotice,#sampleBox{display:none}}
+.queueCard{display:flex;gap:12px;align-items:center;margin:20px 0 12px;padding:12px 16px;border:1.5px solid var(--ink);border-radius:18px;background:var(--lilac);box-shadow:2px 3px 0 var(--ink)}
+.queueCard[data-phase=waiting]{background:var(--butter)}
+.queueCard .drawing{width:64px;transform-origin:50% 88%;animation:catWait 1.8s ease-in-out infinite}
+.queueCard[data-phase=running] .drawing{animation-duration:1s}
+@keyframes catWait{0%,100%{transform:rotate(-4deg)}50%{transform:translateY(-4px) rotate(5deg)}}
+.queueInfo{flex:1;min-width:0}
+.queueInfo strong,.queueInfo small{display:block}
+.queueInfo small{margin-top:3px;color:#584d67}
+.queueCard button{padding-inline:12px;min-height:42px;flex:none}
+@media(max-width:540px){.queueCard{padding:12px 9px;gap:7px}.queueCard .drawing{width:42px}.queueCard button{font-size:.82rem;padding-inline:9px}.queueInfo strong{font-size:.93rem}.queueInfo small{font-size:.8rem}}
+.intro .returnResult{margin-top:10px;min-height:40px;gap:7px;border:1.5px solid var(--ink);padding:6px 13px;border-radius:16px;font-size:.9rem;font-weight:650}
+.returnResult .icon{width:17px;height:17px}
+.previousResult{background:#fff8e7}
+.previousResult p{margin-top:10px}
+.previousResult pre{max-height:45vh;overflow:auto}
+@media(max-width:650px){
+  .receipt .resultActions{gap:8px}
+  .receipt .resultActions button{padding-inline:10px;font-size:.86rem}
+}
+@media(max-width:365px){
+  .receipt .resultActions button{padding-inline:6px;font-size:.8rem}
+}

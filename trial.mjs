@@ -4,13 +4,16 @@ import {randomBytes,createHash} from 'node:crypto';
 import {existsSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {safeForm,createDraft} from './creative-ai.mjs';
+import {safeForm} from './creative-ai.mjs';
 import {caseLibrary} from './cases.mjs';
 import {factsFor} from './questions.js';
-import {summarize} from './brief-ai.mjs';
+import {openQueue} from './ai-queue.mjs';
+import {queuedRequest} from './queue-api.mjs';
 
 const root=fileURLToPath(new URL('.',import.meta.url));
-const library=caseLibrary(process.env.DATA_DIR||join(root,'.data'));
+const dataDir=process.env.DATA_DIR||join(root,'.data');
+const library=caseLibrary(dataDir);
+const aiQueue=openQueue(dataDir,'trial');
 const local=process.argv.includes('--local-test');
 const token=randomBytes(18).toString('base64url');
 const route='/'+token;
@@ -41,7 +44,7 @@ function getPrompt(input){
   return prompt;
 }
 
-let expiry=0, active, attempts=[], tunnel, stopping=false;
+let expiry=0, tunnel, stopping=false;
 const server=createServer({requestTimeout:20000,headersTimeout:10000},async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -68,11 +71,11 @@ const server=createServer({requestTimeout:20000,headersTimeout:10000},async(req,
     try{return await library.media(req,res,path.slice(route.length+7))}
     catch{if(!res.headersSent)send(404,{error:'视频暂不可用'});else res.destroy();return}
   }
-  const creative=path===route+'/creative';
-  if((!creative&&path!==route+'/generate')||req.method!=='POST')return send(404,{error:'链接无效'});
+  const action=path.slice(route.length+1);
+  if(!path.startsWith(route+'/')||!['creative','generate','queue'].includes(action)||req.method!=='POST')return send(404,{error:'链接无效'});
   if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return send(415,{error:'请求格式错误'});
   if(req.headers['sec-fetch-site']==='cross-site')return send(403,{error:'请在原页面试填'});
-  let prompt;
+  let input;
   try{
     const chunks=[];let size=0;
     for await(const chunk of req.iterator({destroyOnReturn:false})){
@@ -81,24 +84,20 @@ const server=createServer({requestTimeout:20000,headersTimeout:10000},async(req,
       chunks.push(chunk);
     }
     const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    prompt=creative?data:getPrompt(data);
+    if(!data||Array.isArray(data)||typeof data!=='object')throw Error();
+    input=action==='generate'?{ticket:data.ticket,facts:getPrompt(data)}:data;
   }catch{return send(400,{error:'请先选好具体要求后重试。'})}
-  attempts=attempts.filter(t=>Date.now()-t<60000);
-  if(active||attempts.length>=8)return send(429,{error:'有人正在试填，请稍等几秒再点生成。'});
   if(stopping||Date.now()>=expiry)return send(410,{error:'试用已结束'});
-  attempts.push(Date.now());
-  const controller=new AbortController();
-  active=controller;
-  res.on('close',()=>controller.abort());
-  try{send(200,creative?{draft:await createDraft(prompt,controller.signal)}:{summary:await summarize(prompt,controller.signal)})}
-  catch{send(503,{error:'生成暂时不可用，请重试或把填写明细复制发回微信。'})}
-  finally{active=null}
+  try{
+    const {code,body}=await queuedRequest(aiQueue,action,input,res);
+    send(code,body);
+  }catch{send(503,{error:'排队服务暂时不可用，请稍后重试。'})}
 });
 server.maxConnections=40;
 function stop(code=0){
   if(stopping)return;
   stopping=true;
-  active?.abort();
+  void aiQueue.close();
   server.close();server.closeAllConnections();
   if(tunnel&&!tunnel.killed)tunnel.kill();
   if(!local&&existsSync(note)&&readFileSync(note,'utf8').includes(token))rmSync(note);
@@ -114,7 +113,7 @@ process.on('exit',()=>{if(tunnel&&!tunnel.killed)tunnel.kill()});
 function time(){return new Date(expiry).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}
 function publish(origin){
   if(expiry||stopping)return;
-  expiry=Date.now()+ (local?120000:7200000);
+  expiry=Date.now()+ (local?(process.argv.includes('--queue-test')?900000:120000):7200000);
   const link=origin+route;
   console.log(link,time());
   if(!local)writeFileSync(note,'请帮忙试填一下视频需求单，用模拟资料就好，不填隐私或商业秘密。\r\n'+link+

@@ -5,7 +5,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test brief.test.mjs",
+    "test": "node --test brief.test.mjs queue.test.mjs",
     "trial": "node trial.mjs"
   },
   "dependencies": { "yazl": "3.3.1" }

@@ -92,7 +92,7 @@ export async function completeLocal(system,facts,signal,schema) {
   } catch (error) {
     if (error.name === 'AbortError') throw error;
     console.error('本地需求摘要生成失败', error.code || '无有效输出');
-    throw new Error('本地 AI 未能完成生成，请稍后重试。填写明细已保留。');
+    throw Object.assign(new Error('本地 AI 未能完成生成，请稍后重试。填写明细已保留。'),{retryable:true});
   } finally {
     busy = false;
     await rm(path, { force: true }).catch(() => {});

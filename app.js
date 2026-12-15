@@ -181,6 +181,30 @@ function assetPanel(assets, selected, onUpload) {
   return { panel, disable: value => { input.disabled = value; } };
 }
 
+function queueMonitor(){
+  const label=h('strong',{},'AI 任务队列');
+  const running=h('span',{},'正在连接…');
+  const waiting=h('span');
+  const time=h('small');
+  const panel=h('div',{class:'queueMonitor'},icon('spark'),label,running,waiting,time);
+  async function refresh(){
+    if(!panel.isConnected)return;
+    try{
+      const q=await api('/api/queue');
+      const kind={ideas:'创意',script:'剧本',shots:'分镜',brief:'需求单'}[q.kind]||'';
+      running.textContent=q.running?(q.retrying?'正在重试':'正在生成')+kind:'当前空闲';
+      waiting.textContent='等待 '+q.waiting+' 个任务';
+      time.textContent=q.seconds?'预计还需约 '+q.seconds+' 秒':'本机和微信试填共用';
+      panel.classList.toggle('working',!!q.running);
+    }catch{
+      running.textContent='暂时无法获取队列状态';waiting.textContent='';time.textContent='';
+    }
+    setTimeout(refresh,2500);
+  }
+  setTimeout(refresh,0);
+  return panel;
+}
+
 function dashboard(orders) {
   app.classList.add('dashboard');
   const status = message();
@@ -208,7 +232,7 @@ function dashboard(orders) {
   start.querySelector('h2').prepend(icon('write'));
   history.querySelector('h2').prepend(icon('folder'));
   history.querySelector('h2').append(h('span',{class:'total'},String(orders.length)));
-  app.replaceChildren(welcome,h('div',{class:'columns'},start,history));
+  app.replaceChildren(welcome,queueMonitor(),h('div',{class:'columns'},start,history));
 }
 
 function manage(order) {

@@ -83,11 +83,12 @@ export async function createDraft(input,signal){
     '遵守人物、风格、商品主次、露出时间、素材限制和特别要求。不虚构品牌事实、功能、价格或优惠。参考片只借鉴点明的手法，不复制原剧情。开场画面和首句让人看出题材，不堆销售口号。普通画面4秒内做变化，情绪戏例外。尊重指定声音，静音不用配乐配音。';
   const raw=await completeLocal(instructions,data,signal,structure(labels,number));
   let out;
-  try{out=JSON.parse(raw)}catch{throw Error('生成的段落不完整，请缩短描述后重试。')}
+  const incomplete=()=>Object.assign(Error('生成的段落不完整，请缩短描述后重试。'),{retryable:true});
+  try{out=JSON.parse(raw)}catch{throw incomplete()}
   const items=number?out:[out];
-  check(Array.isArray(items)&&items.length===(number||1));
+  if(!Array.isArray(items)||items.length!==(number||1))throw incomplete();
   const drafts=items.map(x=>record(x,labels));
-  check(drafts.every(item=>Object.values(item).every(Boolean)));
+  if(!drafts.every(item=>Object.values(item).every(Boolean)))throw incomplete();
   if(task==='shots'&&s.answers.voice?.includes(3))for(const item of drafts)item.sound='静音。按剧本对应画面保留字幕。';
   return number?drafts:drafts[0];
 }

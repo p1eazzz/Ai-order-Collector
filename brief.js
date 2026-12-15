@@ -1,5 +1,5 @@
 import {draftShelf,hasDraftContent} from './drafts.js';
-import {routes,aspects,creativeRows,timing,shotTimes,scriptLabels,shotLabels,planRows} from './creative.js';
+import {routes,aspects,creativeRows,timing,shotTimes,scriptLabels,shotLabels,planRows,previousPlanText} from './creative.js';
 import {director} from './directors.js';
 import { choices, extras, spot, sample, toggle, factsFor, styles, productionSections, productionText, summaryWarnings } from './questions.js';
 import { icon } from './studio.js';
@@ -55,6 +55,9 @@ function save(){
 function generated(data){
   return typeof data.generatedFor==='string'&&data.generatedFor===factsFor(data).facts;
 }
+function rememberResult(){
+  if(generated(state))state.lastResultText=productionText(state,(state.summary||'').trim());
+}
 function draftTitle(row){
   const {notes,answers,plan}=row.data;
   const sourceNote={ai:'seed',team:'delegate',library:'caseNote',own:'refNote'}[row.data.mode];
@@ -72,14 +75,19 @@ function openOrder(row=null,initial=null){
   if(row){
     if(!Object.hasOwn(routes,state.mode))state.mode='ai';
     steps();
-    if(generated(state))state.page='result';
+    if(generated(state)){
+      state.page='result';
+      if(!state.lastResultText)rememberResult();
+    }
     else if(!pages.some(q=>q.id===state.page))state.page='review';
     else if(state.page==='home')state.page=pages.some(q=>q.id===state.resume)?state.resume:'source';
   }
   if(initial)save();
   else savedNote.textContent=row?'已打开稿件':guest?'临时试用':'本机试填';
   session=crypto.randomUUID();
-  history.replaceState({step:state.page,session},'');
+  // A saved result needs a review entry underneath it, just like a newly generated one.
+  history.replaceState({step:state.page==='result'?'review':state.page,session},'');
+  if(state.page==='result')history.pushState({step:'result',session},'');
   renderPage();
 }
 function askOrder(title,message,action,name){
@@ -159,6 +167,7 @@ function button(label,action,cls='') {
 }
 function has(key,n){return state.answers[key]?.includes(n)}
 function go(id,back=false) {
+  if(id==='result'&&!generated(state))id='review';
   if(!back&&state.page!==id)history.pushState({step:id,session},'');
   request?.abort();
   request=null;
@@ -286,11 +295,17 @@ function draw() {
   document.body.classList.toggle('entry',home);
   const intro=$('.intro');
   intro.hidden=home;
+  intro.querySelector('.returnResult')?.remove();
   if(!home){
     const mode=state.mode||'ai';
     document.body.dataset.mode=mode;
     intro.querySelector('.drawing')?.remove();
     intro.append(director(mode));
+    if(!receipt&&(state.generatedFor!==undefined||state.plan?.idea)&&(state.page!=='review'||generated(state))){
+      const back=button('返回需求单',()=>go('result'),'returnResult');
+      back.prepend(icon('file'));
+      intro.append(back);
+    }
     intro.querySelector('h1').textContent=({
       source:routes[mode][2],ideas:'创意提案',scriptPage:'剧本设计',board:'分镜设计',review:'视频制作需求单',result:'需求单已生成'
     })[state.page]||'视频制作需求单';
@@ -336,8 +351,27 @@ function review(receipt=false) {
   const pending=productionSections(state).find(x=>x.title==='补充说明')?.tips.map(t=>t.replace(/^待确认｜/,''))||[];
   if(receipt){
     heading(record?draftTitle(record):'视频制作需求单','可直接修改制作说明，核对后复制到微信。新单会从空白开始。');
-    stage.append(el('div','actions resultActions',button('再做一单',()=>openOrder(),'primary'),button('修改本单',()=>go('review'))));
+    stage.append(el('div','actions resultActions',button('查看填写内容',()=>go('goal'),'primary'),button('修改本单',()=>go('review')),button('再做一单',()=>openOrder())));
   }else heading('核对需求单',guest?'点生成后，制作方电脑会根据填写内容整理制作说明。核对后点「复制到微信」，回到聊天窗口粘贴发送。':'点击生成后可直接改文字。下方逐项保留原始要求，制作建议可供制作人员参考。');
+  const oldPlan=state.plan?.idea&&!activePlan();
+  const oldResult=state.lastResultText||[state.generatedFor,state.summary].filter(Boolean).join('\n\n');
+  function showPrevious(label,description,value,reuse=false){
+    const previous=el('details','preview previousResult',el('summary','',label));
+    previous.append(el('p','',description),el('pre','',value));
+    if(reuse&&state.mode!=='team'){
+      previous.append(button('沿用这份创意',()=>{
+        reusePlan();
+        stage.querySelector('.chooseActions')?.scrollIntoView({block:'center'});
+      },'primary'));
+    }
+    stage.append(previous);
+  }
+  if(oldResult&&!generated(state)){
+    showPrevious('查看上次生成的需求单','本次修改尚未重新生成，下方保留上一版。',oldResult);
+  }
+  if(oldPlan){
+    showPrevious('查看原填写与创意','这份创意对应之前的答案。可以先查看原稿，确认后再沿用。',previousPlanText(state),true);
+  }
   if(!facts&&creativeRows(state).length<=1&&!activePlan()?.idea){
     stage.append(el('p','hint','还没有填写内容。可以先选一道题，或试用火锅店示例。'),button('开始填写',()=>go('goal'),'primary'));
     return;
@@ -364,7 +398,7 @@ function review(receipt=false) {
   }
   input.addEventListener('input',checkSummary);
   checkSummary();
-  input.oninput=()=>{state.summary=input.value;manual.hidden=true;save()};
+  input.oninput=()=>{state.summary=input.value;rememberResult();manual.hidden=true;save()};
   if(!current && state.generatedFor)status.textContent='答案已修改，请重新生成制作说明。';
   const output=()=>productionText(state,input.value.trim());
   const pane=el('div','dispatch');
@@ -420,26 +454,22 @@ function review(receipt=false) {
     setTimeout(()=>URL.revokeObjectURL(url),3000);
   });
   const generate=button(current?'重新生成':'AI 生成需求单',async()=>{
+    if(request)return;
     const task=new AbortController();
     request=task;
     generate.disabled=true;input.readOnly=true;manual.hidden=true;copy.disabled=true;download.disabled=true;handoff.disabled=true;
     generate.setAttribute('aria-busy','true');
     status.textContent=guest?'正在整理需求，请保持页面打开…':'正在本机加载模型并整理答案，请稍候…';
     try{
-      const res=await fetch(guest?location.pathname.replace(/\/$/,'')+'/generate':'/api/brief',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(guest?trialAnswers():{facts:prompt}),signal:task.signal});
-      if(guest&&!res.headers.get('content-type')?.includes('application/json'))throw new Error('通道暂时不可用，请先复制填写明细发到微信。');
-      const data=await res.json();
-      if(!res.ok)throw new Error(data.error || '生成失败，请重试。');
+      const data=await queueAI(guest?'generate':'brief',guest?trialAnswers():{facts:prompt},task,status);
+      if(!data.summary)throw Error('整理稿为空，请重试。');
       if(request!==task)return;
       input.value=state.summary=data.summary;
       checkSummary();
       state.generatedFor=facts;
-      state.page='result';
-      save();
-      session=crypto.randomUUID();
-      history.replaceState({step:'result',session},'');
-      renderPage();
+      rememberResult();
+      request=null;
+      go('result');
     }catch(err){
       if(!task.signal.aborted)status.textContent=err instanceof TypeError?(guest?'连接中断，请重试或复制填写明细发到微信。':'连接不到本机工作台，请重新启动需求单。'):err.message;
     }finally{
@@ -528,7 +558,8 @@ function homePage(){
     grid.append(card);
   }
   stage.append(grid);
-  if(state.mode)stage.append(button('继续当前稿件 · '+routes[state.mode][2],()=>go(state.resume&&pages.some(q=>q.id===state.resume)?state.resume:'source'),'resume'));
+  if(state.generatedFor!==undefined||state.plan?.idea)stage.append(button('返回需求单',()=>go('result'),'resume primary'));
+  else if(state.mode)stage.append(button('继续当前稿件 · '+routes[state.mode][2],()=>go(state.resume&&pages.some(q=>q.id===state.resume)?state.resume:'source'),'resume'));
   else if(factsFor(state).facts)stage.append(button('查看以前的草稿',()=>{state.mode='ai';go('review')},'resume'));
   if(guest)stage.append(el('p','hint','请用模拟资料试填，生成时需求会发到制作方电脑。'));
 }
@@ -553,6 +584,90 @@ function chips(value,change){
   }
   return box;
 }
+// A random device key and a fresh request key keep retries tied to this job.
+const queueClient=(()=>{
+  const key=storageKey+'.queue-client';
+  const fallback=crypto.randomUUID();
+  try{
+    const saved=localStorage.getItem(key);
+    if(saved&&/^[a-f0-9-]{36}$/.test(saved))return saved;
+    localStorage.setItem(key,fallback);
+  }catch{}
+  return fallback;
+})();
+function queuePause(ms,signal){
+  return new Promise((resolve,reject)=>{
+    signal.throwIfAborted();
+    const cancel=()=>{clearTimeout(timer);reject(signal.reason)};
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',cancel);resolve()},ms);
+    signal.addEventListener('abort',cancel,{once:true});
+  });
+}
+async function queueAI(action,payload,controller,status){
+  const ticket={id:crypto.randomUUID(),client:queueClient};
+  const signal=controller.signal;
+  const {task,start,size}=payload;
+  const item=task==='shots'?'第 '+(start+1)+(size>1?'–'+(start+size):'')+' 镜':task==='ideas'?'创意':task==='script'?'剧本':'需求单';
+  const title=el('strong','','正在提交'+item);
+  const detail=el('small','','请保持页面打开，轮到您时会自动生成。');
+  const cancel=button('取消',()=>{controller.abort();status.textContent='已取消生成，填写内容已保留。'});
+  cancel.setAttribute('aria-label','取消本次生成');
+  const view=el('div','queueCard',director('ai'),el('div','queueInfo',title,detail),cancel);
+  view.setAttribute('role','status');view.setAttribute('aria-live','polite');
+  status.textContent='';status.before(view);
+  if(view.getBoundingClientRect().bottom>innerHeight)view.scrollIntoView({block:'center'});
+  const abandon=()=>{void fetch(apiRoot+'/queue',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ticket,cancel:true}),keepalive:true}).catch(()=>{})};
+  signal.addEventListener('abort',abandon,{once:true});
+  let phase=action,failures=0;
+  try{
+    for(;;){
+      signal.throwIfAborted();
+      const timeout=new AbortController();
+      const stop=()=>timeout.abort();
+      signal.addEventListener('abort',stop,{once:true});
+      const timer=setTimeout(stop,12000);
+      let response,data;
+      try{
+        response=await fetch(apiRoot+'/'+phase,{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify(phase==='queue'?{ticket}:{...payload,ticket}),signal:timeout.signal});
+        if([502,504,520,522,524].includes(response.status))throw Error();
+        data=await response.json();
+        failures=0;
+      }catch{
+        signal.throwIfAborted();
+        if(++failures>4){
+          abandon();
+          throw Error('连接中断，未能取回结果。请检查网络或试用链接后重试，原稿已保留。');
+        }
+        title.textContent='连接中断，正在自动重连';
+        detail.textContent='第 '+failures+' 次重试，不用重复提交。';
+        await queuePause(failures*1000,signal);
+        continue;
+      }finally{
+        clearTimeout(timer);signal.removeEventListener('abort',stop);
+      }
+      signal.throwIfAborted();
+      if(!response.ok)throw Error(data.error||'生成失败，原稿已保留。');
+      if(response.status!==202)return data;
+      const running=data.phase==='running';
+      const seconds=data.waitSeconds;
+      const wait=seconds>=90?'约 '+Math.ceil(seconds/60)+' 分钟':'约 '+seconds+' 秒';
+      view.dataset.phase=data.phase;
+      title.textContent=running?(data.attempt>1?'正在自动重试 · ':'AI 正在生成')+item:
+        data.ahead?'前面还有 '+data.ahead+' 个任务':'马上轮到您了';
+      detail.textContent=running?'请保持页面打开，完成后会自动显示。':
+        (data.ahead?'预计等待'+wait+'。':'')+'轮到您时自动生成'+item+'。';
+      phase='queue';
+      await queuePause(1100,signal);
+    }
+  }finally{
+    signal.removeEventListener('abort',abandon);
+    view.remove();
+  }
+}
+window.addEventListener('pagehide',()=>request?.abort());
+
 async function casePicker(host){
   host.textContent='正在打开案例库…';
   try{
@@ -652,10 +767,9 @@ function aiButton(host,label,job){
       if(state.mode==='library')notes.caseNote=state.notes.caseNote;
       if(state.mode==='ai')notes.seed=state.notes.seed;
       const refs=state.mode==='library'?state.refs?.map(({title,description,parts})=>({title,description,parts})):undefined;
-      const res=await fetch(apiRoot+'/creative',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({mode:state.mode,answers,notes,refs,parts:state.mode==='own'?state.parts:undefined,...payload}),signal:controller.signal});
-      const result=await res.json().catch(()=>({}));
-      if(!res.ok||!result.draft)throw Error(result.error||'暂时无法生成，请稍后再试。');
+      const result=await queueAI('creative',{mode:state.mode,answers,notes,refs,
+        parts:state.mode==='own'?state.parts:undefined,...payload},controller,status);
+      if(!result.draft)throw Error('未收到创意内容，请重试。');
       if(controller.signal.aborted)throw Error();
       return result.draft;
     };
@@ -667,12 +781,17 @@ function aiButton(host,label,job){
   },'primary');
   start.prepend(icon('spark'));host.append(start,status);
 }
+function reusePlan(){
+  state.plan.base=planKey();
+  state.plan.confirmed=false;
+  save();draw();
+}
 function ideaPage(){
   heading('选一个想拍的故事','看看三种开头和结尾，选中一个再写完整剧本。也可以直接写自己的创意。');
   const p=activePlan();
   if(!p&&state.plan?.idea){
     stage.append(el('p','hint','您改过需求或参考片。旧方案不会自动放进新单子。'),
-      button('沿用旧稿，重新核对',()=>{state.plan.base=planKey();state.plan.confirmed=false;save();draw()}));
+      button('沿用旧稿，重新核对',reusePlan));
   }
   if(!factsFor(state).facts&&creativeRows(state).length<=1){
     stage.append(el('p','hint','请先告诉我们要拍什么。'),button('填写宣传目的',()=>go('goal')));
@@ -784,13 +903,12 @@ function boardPage(){
 }
 history.replaceState({step:'home',session},'');
 window.addEventListener('popstate',event=>{
-  if(state.page==='result')return openOrder();
   if(event.state?.session!==session){
     history.replaceState({step:state.page,session},'');
     return;
   }
   const id=event.state?.step;
-  go(state.mode&&pages.some(q=>q.id===id)?id:'home',true);
+  go(state.mode&&(id==='result'||pages.some(q=>q.id===id))?id:'home',true);
 });
 window.addEventListener('storage',e=>{
   if(myShelf.open&&(!e.key||e.key.startsWith(storageKey+'.orders.')))showOrders();

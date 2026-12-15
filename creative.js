@@ -42,6 +42,13 @@ export function shotTimes(seconds,count){
   return Array.from({length:count},(_,i)=>offset(i)+'–'+offset(i+1)+' 秒');
 }
 
+function shotRows(p,estimated){
+  const times=shotTimes(p.seconds,p.shots.length);
+  const rows=[['分镜安排',p.seconds+' 秒，共 '+times.length+' 镜。'+(estimated?'时长暂拟，待确认。':''),'board']];
+  p.shots.forEach((shot,i)=>rows.push(['镜头 '+(i+1)+' · '+times[i],Object.entries(shotLabels).map(([k,name])=>name+'／'+(shot[k]||'待补充')).join('\n'),'board']));
+  return rows;
+}
+
 export function planRows(s,facts){
   const p=s.plan;
   if(!p||s.mode==='team'||p.base!==facts||!p.idea)return [];
@@ -50,9 +57,28 @@ export function planRows(s,facts){
     for(const [key,title] of Object.entries(scriptLabels))rows.push([title,p.script[key]||'待补充','scriptPage']);
   }
   if(p.shots?.length && p.shotBase===JSON.stringify(p.script)){
-    const times=shotTimes(p.seconds,p.shots.length);
-    rows.push(['分镜安排',p.seconds+' 秒，共 '+times.length+' 镜。'+(timing(s).estimated?'时长暂拟，待确认。':''),'board']);
-    p.shots.forEach((shot,i)=>rows.push(['镜头 '+(i+1)+' · '+times[i],Object.entries(shotLabels).map(([k,name])=>name+'／'+(shot[k]||'待补充')).join('\n'),'board']));
+    rows.push(...shotRows(p,timing(s).estimated));
   }
   return rows;
+}
+// Older drafts saved the original answers in the plan key, not as a separate text file.
+export function previousPlanText(s){
+  const p=s.plan;
+  if(!p?.idea)return '';
+  let facts='',refs=[];
+  try{
+    const base=JSON.parse(p.base);
+    if(typeof base?.[0]==='string')facts=base[0];
+    if(Array.isArray(base?.[1]))refs=base[1].filter(Array.isArray);
+  }catch{}
+  const format=rows=>rows.map(([name,value])=>'【'+name+'】'+value).join('\n');
+  const blocks=[facts,format(refs)];
+  if(facts&&s.generatedFor===facts&&s.summary)blocks.push(s.summary);
+  const rows=planRows({...s,mode:'ai'},p.base);
+  blocks.push(format(rows.filter(r=>r[2]!=='board')));
+  if(p.shots?.length){
+    if(p.shotBase!==JSON.stringify(p.script))blocks.push('下列分镜对应修改剧本之前的版本。');
+    blocks.push(format(shotRows(p,false)));
+  }
+  return blocks.filter(Boolean).join('\n\n');
 }

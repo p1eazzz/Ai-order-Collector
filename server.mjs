@@ -10,15 +10,16 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import yazl from 'yazl';
 import { assetEntry, fields, orderText, organize, safeFilename } from './order.mjs';
-import { summarize } from './brief-ai.mjs';
+import { openQueue } from './ai-queue.mjs';
 import { offlineSheet } from './crew.js';
 
 import {caseLibrary} from './cases.mjs';
-import {createDraft} from './creative-ai.mjs';
+import {queuedRequest} from './queue-api.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const data = resolve(process.env.DATA_DIR || join(root, '.data'));
 const library=caseLibrary(data);
+const aiQueue=openQueue(data,'local');
 const files = join(data, 'files');
 const host = '127.0.0.1';
 const limit = 200 * 1024 * 1024;
@@ -190,12 +191,17 @@ async function downloadZip(res, order, published) {
 
 async function manage(req, res, url) {
   authorizeLocalPage(req);
-  if(url.pathname==='/api/creative'&&req.method==='POST'){
+  if(url.pathname==='/api/queue'&&req.method==='GET')return bodyJSON(res,aiQueue.stats());
+  if(req.method==='POST'&&['/api/creative','/api/brief','/api/queue'].includes(url.pathname)){
     const input=await readJSON(req);
-    const controller=new AbortController();
-    res.on('close',()=>controller.abort());
-    try{return bodyJSON(res,{draft:await createDraft(input,controller.signal)})}
-    catch(e){if(!controller.signal.aborted)throw new HttpError(400,e.message);return}
+    const action=url.pathname.slice(5);
+    if(action==='brief'){
+      input.facts=readText(input.facts,4800).trim();
+      if(!input.facts)throw new HttpError(400,'请先填写需求。');
+    }
+    const {code,body}=await queuedRequest(aiQueue,action,input,res);
+    if(!res.destroyed)bodyJSON(res,body,code);
+    return;
   }
   if(url.pathname==='/api/cases'&&req.method==='GET')return bodyJSON(res,library.list(true));
   if(url.pathname==='/api/cases'&&req.method==='POST'){
@@ -208,18 +214,6 @@ async function manage(req, res, url) {
   if(clip&&req.method==='PUT'){
     try{await library.upload(req,clip[1]);return bodyJSON(res,{ok:true})}
     catch(e){throw new HttpError(400,e.message)}
-  }
-  if (url.pathname === '/api/brief' && req.method === 'POST') {
-    const facts = readText((await readJSON(req)).facts, 4800).trim();
-    if (!facts) throw new HttpError(400, '请先填写需求。');
-    const controller = new AbortController();
-    res.on('close', () => controller.abort());
-    try {
-      return bodyJSON(res, { summary: await summarize(facts, controller.signal) });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      throw new HttpError(503, error.message);
-    }
   }
   if (url.pathname === '/api/admin/orders') {
     if (req.method === 'GET') {
@@ -353,6 +347,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
+server.once('close',()=>aiQueue.close());
 server.requestTimeout = 15 * 60 * 1000;
 server.listen(Number(process.env.PORT || 8787), host, () => {
   const url = 'http://' + host + ':' + server.address().port;
