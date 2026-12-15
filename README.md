@@ -1,8 +1,12 @@
 # Ai order Collector
 
+> **免费下载，仅限非商业使用。** 可用于学习、测试和非商业演示。未经另行书面授权，禁止用于付费接单、商业运营、转售或提供收费服务。详见[非商业使用许可](./LICENSE)。
+
+[下载项目 ZIP](https://github.com/p1eazzz/Ai-order-Collector/archive/refs/heads/main.zip) · [快速开始](#快速开始)
+
 **微信发个链接，客户填需求，AI 就在你的电脑上写剧本、拆分镜。**
 
-用现有电脑就能接视频商单，无需租用云服务器、购买域名或支付模型 API 费用。
+用现有电脑就能模拟视频商单从收集到派发的全过程，无需租用云服务器、购买域名或支付模型 API 费用。
 
 装好本地模型和分享工具后，双击「开启微信试用.cmd」，即可通过 [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) 免费生成临时链接。把链接发到微信，客户无需注册或安装软件，点开就能挑案例、填需求。客户点击生成时，你电脑上的本地模型会根据填写内容生成需求单、创意剧本和文字分镜。
 
