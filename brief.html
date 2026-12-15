@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9ff">
+  <title>视频制作需求单</title>
+  <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/brief.css">
+  <link rel="stylesheet" href="/crew.css">
+  <script type="module" src="/brief.js"></script>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <a class="brand" href="/" aria-label="返回视频商单工作台"><span class="slate" aria-hidden="true"></span>视频商单</a>
+      <div class="actions">
+        <small id="saved" class="device" role="status">本机试填</small>
+        <button id="newOrder">新建</button>
+        <button id="myOrders" aria-haspopup="dialog">我的稿件</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="intro cover" hidden>
+      <h1>视频制作需求单</h1>
+      <p>选最接近您想法的答案。拿不准可以跳过，生成后还能修改。</p>
+    </div>
+    <div class="paper">
+      <aside>
+        <div class="tracking"><b>填写进度</b><span id="count"></span></div>
+        <progress max="11" value="0" aria-label="已填题数"></progress>
+        <nav aria-label="跳转到题目"></nav>
+        <select id="jump" aria-label="跳转到题目"></select>
+      </aside>
+      <section id="stage" aria-label="填写视频需求"></section>
+    </div>
+    <div id="sampleBox"><button id="sample" aria-label="试用火锅店示例">试填示例</button></div>
+    <footer>仅在这台电脑上填写和生成，内容不会自动发给制作人员。</footer>
+  </main>
+  <p id="storageNotice" role="alert" hidden></p>
+  <dialog id="myShelf" aria-labelledby="shelfTitle">
+    <div class="shelfHead"><h2 id="shelfTitle">我的稿件</h2><button id="closeShelf" aria-label="关闭稿件列表">×</button></div>
+    <p>仅保存在当前浏览器。共用设备的人也能查看，清除浏览数据后无法恢复。</p>
+    <div class="shelfTools"><button class="primary" id="fresh">新建需求单</button><span id="draftTotal"></span></div>
+    <div id="draftList"></div>
+    <p class="status" id="shelfMessage" role="status"></p>
+  </dialog>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2></h2><p></p><input type="text" aria-label="稿件名称" maxlength="48" hidden>
+      <div class="actions"><button value="no" autofocus>取消</button><button value="yes" class="primary">确定</button></div>
+    </form>
+  </dialog>
+  <noscript>请在支持 JavaScript 的浏览器中打开。</noscript>
+</body>
+</html>
